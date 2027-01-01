@@ -1,0 +1,30 @@
+{
+  "name": "drifting-world-v1",
+  "private": true,
+  "version": "0.1.13",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test.mjs",
+    "seed": "node seed.mjs",
+    "backup": "node backup.mjs",
+    "test:fixes": "node --test test-fixes.mjs",
+    "test:ai": "node test-ai.mjs",
+    "test:open-drift": "node --test test-open-drift.mjs",
+    "test:open-drift-ui": "node test-mystery-ui.mjs",
+    "test:mystery": "node --test test-mystery.mjs",
+    "test:mystery-ui": "node test-mystery-ui.mjs",
+    "test:text-only": "node --test test-text-only.mjs",
+    "test:verification": "node --test test-verification.mjs",
+    "test:turnstile": "node --test test-turnstile.mjs",
+    "test:turnstile-ui": "node test-turnstile-ui.mjs",
+    "test:r11": "node --test test-r11.mjs",
+    "test:seo": "node --test test-seo.mjs",
+    "test:seo-ui": "node test-seo-ui.mjs",
+    "test:share": "node --test test-share.mjs",
+    "test:share-ui": "node test-share-ui.mjs && node test-share-ui.mjs --public-render"
+  }
+}

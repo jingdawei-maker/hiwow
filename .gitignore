@@ -1,0 +1,20 @@
+# 密钥与环境
+.env
+.env.*
+*.pem
+*.key
+
+# 运行数据
+data/
+*.sqlite
+*.sqlite-*
+*.db
+uploads/
+media/
+
+# 依赖与日志
+node_modules/
+*.log
+*.bak*
+.DS_Store
+._*

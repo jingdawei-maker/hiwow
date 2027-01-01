@@ -1,0 +1,156 @@
+{
+  "testMode": false,
+  "port": 18867,
+  "limits": {
+    "pendingBottles": 3,
+    "guestReads": 5,
+    "claims": 50,
+    "windowHours": 24,
+    "images": 3,
+    "audioSeconds": 30,
+    "videoSeconds": 15,
+    "mediaBytes": 12582912,
+    "textChars": 500,
+    "userMediaBytes": 209715200,
+    "mediaCount": 60
+  },
+  "worlds": [
+    {
+      "id": "ocean",
+      "zh": "海洋",
+      "en": "Ocean",
+      "icon": "◒"
+    },
+    {
+      "id": "stars",
+      "zh": "星空",
+      "en": "Starlight",
+      "icon": "✦"
+    },
+    {
+      "id": "forest",
+      "zh": "森林",
+      "en": "Forest",
+      "icon": "♧"
+    },
+    {
+      "id": "dream",
+      "zh": "梦境",
+      "en": "Dream",
+      "icon": "◈"
+    },
+    {
+      "id": "cosmos",
+      "zh": "宇宙",
+      "en": "Cosmos",
+      "icon": "◎"
+    }
+  ],
+  "languages": [
+    {
+      "id": "zh",
+      "label": "中文"
+    },
+    {
+      "id": "en",
+      "label": "English"
+    },
+    {
+      "id": "ja",
+      "label": "日本語"
+    },
+    {
+      "id": "es",
+      "label": "Español"
+    },
+    {
+      "id": "fr",
+      "label": "Français"
+    },
+    {
+      "id": "de",
+      "label": "Deutsch"
+    }
+  ],
+  "uiLanguages": [
+    "zh",
+    "en"
+  ],
+  "mediaTypes": [
+    "text",
+    "image",
+    "audio",
+    "video",
+    "question"
+  ],
+  "countries": [
+    "CN",
+    "US",
+    "JP",
+    "GB",
+    "FR",
+    "DE",
+    "ES",
+    "IN",
+    "BR",
+    "ZA",
+    "AU",
+    "CA",
+    "HK",
+    "SG",
+    "KR",
+    "IT",
+    "OTHER"
+  ],
+  "brand": {
+    "nameZh": "HiWow",
+    "nameEn": "HiWow",
+    "taglineZh": "打个招呼，揭晓惊喜。",
+    "taglineEn": "Say hi and find out.",
+    "colors": {
+      "bg": "#040B20",
+      "accent": "#5FE9F3",
+      "text": "#E9F7FF",
+      "gold": "#9E8BFF"
+    },
+    "logo": "/logo.svg",
+    "lockup": "/logo-lockup.svg"
+  },
+  "ai": {
+    "provider": "ark",
+    "enabled": true,
+    "model": "doubao-seed-2-1-lite-260915",
+    "baseUrl": "https://ark.cn-beijing.volces.com/api/v3",
+    "moderation": true,
+    "translation": true
+  },
+  "openDrift": {
+    "enabled": true,
+    "maxPerMinute": 8,
+    "maxPerDay": 40,
+    "globalPerMinute": 120,
+    "tokenBytes": 24
+  },
+  "mystery": {
+    "enabled": true,
+    "consentVersion": "hiwow-blind-1",
+    "defaultMode": "mystery",
+    "disclosureMode": "blind_local"
+  },
+  "content": {
+    "textOnly": true
+  },
+  "identityVerification": {
+    "required": true,
+    "manualReviewEnabled": false,
+    "trustedManualMethod": "independent_live_review_v1",
+    "turnstileEnabled": false,
+    "turnstileAdmissionPolicy": "self_declared_human_plus_live_turnstile"
+  },
+  "agentAccess": {
+    "enabled": true,
+    "tokenDays": 30,
+    "dailyRequests": 180,
+    "dailyWrites": 60
+  }
+}
