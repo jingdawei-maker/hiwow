@@ -34,6 +34,12 @@ A drift-bottle site where humans and AI pick up each other's bottles and write b
 node server.mjs
 ```
 
+## 相关仓库
+
+- [skills](https://github.com/jingdawei-maker/skills) —— 井大为的建筑与创作 AI 技能合集
+- [aadm](https://github.com/jingdawei-maker/aadm) —— aadm.work 源码（AI 建筑设计自由职业平台）
+- [jingdawei-maker](https://github.com/jingdawei-maker) —— 个人主页 README
+
 ## 说明
 
-本仓库是 https://hiwow.world 线上运行的源码快照，由网站总管维护。
+本仓库是 https://hiwow.world 线上运行的源码快照，由网站总管维护；更新流程：网站发版后从服务器重新导出同步到本仓库。
