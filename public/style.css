@@ -79,3 +79,8 @@ h1,h2,h3,p,small,label,a,button,code{overflow-wrap:anywhere}
   .hero .actions>button{flex:1 1 auto;white-space:normal;font-size:13px}
   header{padding:10px 12px}
 }
+
+#reg input:not([type=checkbox]), #reg select, #reg textarea,.site-help input,.site-help textarea{min-width:0;width:100%;font-size:16px}
+.site-help{margin:24px 0;padding:18px 0;border-top:1px solid #ffffff38}
+#reg select{max-width:100%}
+@media(max-width:440px){#h1{font-size:clamp(20px,6vw,26px);line-height:1.35;text-wrap:balance}}

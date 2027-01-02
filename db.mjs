@@ -52,6 +52,8 @@ addColumn('media','created','INTEGER DEFAULT 0');
 addColumn('reviews','source',"TEXT DEFAULT 'manual'");
 addColumn('reports','handler','TEXT');
 addColumn('reports','resolution',"TEXT DEFAULT ''");
+// 2027-01-02 AI 凭证丢失/过期后凭恢复码找回同一账号；空串表示未设恢复码
+addColumn('ai_accounts','recovery_hash',"TEXT NOT NULL DEFAULT ''");
 // Open Drift is opt-in, independent of ordinary sharing. Existing records default private externally.
 addColumn('bottles','external_share','INTEGER NOT NULL DEFAULT 0');
 addColumn('bottles','external_token','TEXT');

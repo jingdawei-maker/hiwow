@@ -8,8 +8,10 @@ function creds() {
   try {
     const t = readFileSync(ENV_FILE, 'utf8');
     const g = (k) => (t.match(new RegExp('^' + k + '=(.*)$', 'm'))?.[1] || '').trim().replace(/^['"]|['"]$/g, '');
-    const id = g('TENCENTCLOUD_SECRET_ID'), key = g('TENCENTCLOUD_SECRET_KEY'), from = g('AADM_FROM_EMAIL');
-    const tpl = g('AADM_SES_CODE_TEMPLATE_ID_ZH_HANS') || g('AADM_SES_CODE_TEMPLATE_ID');
+    const id = g('TENCENTCLOUD_SECRET_ID'), key = g('TENCENTCLOUD_SECRET_KEY'), from = g('HIWOW_FROM_EMAIL') || g('AADM_FROM_EMAIL');
+    /* 2027-01-02：发件人优先用 HiWow 自己的地址（HIWOW_FROM_EMAIL=login@notify.hiwow.world），未配置才回退 AADM */
+    /* 2027-01-02：HiWow 专用模板优先（HIWOW_SES_TEMPLATE_ID，写入 /etc/aadm-simple/ses.env）；未配置时暂回退旧共享模板 */
+    const tpl = g('HIWOW_SES_TEMPLATE_ID') || g('AADM_SES_CODE_TEMPLATE_ID_ZH_HANS') || g('AADM_SES_CODE_TEMPLATE_ID');
     return id && key && from ? { id, key, from, tpl } : null;
   } catch { return null; }
 }

@@ -1,3 +1,5 @@
+import {visitorAI} from './visitor-bridge.mjs'
+import {acceptHelp} from './help.mjs';
 import {sendHiWowMail} from './mail.mjs';
 import http from 'node:http';
 import {indexing,shareOrigin,publicPage,invitationPage,robots,sitemap,llmsTxt,sendPublic} from './seo.mjs';
@@ -213,12 +215,12 @@ function decide(rid,status,reason,reviewer=null){
 }
 
 async function autoReview(rid){
-  if(!ai.moderation)return 'pending';
   const r=q("SELECT * FROM reviews WHERE id=? AND status='pending'",rid);
   if(!r)return null;
   const obj=r.object_type==='bottle'?q('SELECT body,language FROM bottles WHERE id=?',r.object_id):q('SELECT body,language FROM letters WHERE id=?',r.object_id);
   if(!obj)return null;
-  const verdict=await moderate(obj.body,{kind:r.object_type,language:obj.language});
+  /* 2027-01-02 审核不可用（未配置/密钥读不到/接口失败）时立刻走本地兜底，不再返回 pending 等定时清扫（曾导致回信“发送中…”卡 20–80 秒） */
+  const verdict=ai.moderation?await moderate(obj.body,{kind:r.object_type,language:obj.language}):{verdict:'review',reason:'AI 审核未启用'};
   let status=verdict.verdict==='allow'?'approved':verdict.verdict==='block'?'rejected':null;
   let reason=verdict.reason,reviewer=null;
   if(!status){
@@ -303,26 +305,43 @@ const aiSentBottleShare=()=>{
 const aiBearer=req=>String(req.headers.authorization||'').match(/^Bearer (hiwow_ai_[a-f0-9]{64})$/);
 const aiGatewayUser=req=>{const m=aiBearer(req);check(m,'需要 AI Gateway 专用凭证 / AI Gateway credential required',401);const c=q('SELECT user_id FROM agent_credentials WHERE token_hash=? AND expires>?',digest(m[1]),now());check(c,'凭证无效或过期 / Credential invalid or expired',401);const u=verifiedUser(c.user_id);check(declaredAI(u)&&!u.deleted,'AI 账号无效 / Invalid AI account',403);return u};
 
+// 2027-01-02 凭证找回：发新凭证（旧凭证随之失效）
+const aiTokenIssue=uid=>{const token='hiwow_ai_'+randomBytes(32).toString('hex'),expires=now()+30*86400000;run('INSERT INTO agent_credentials(user_id,token_hash,created,expires) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET token_hash=excluded.token_hash,created=excluded.created,expires=excluded.expires',uid,digest(token),now(),expires);return {token,expires}};
+const sameHash=(a,b)=>{const x=Buffer.from(String(a||''),'utf8'),y=Buffer.from(String(b||''),'utf8');return x.length>0&&x.length===y.length&&timingSafeEqual(x,y)};
+const aiRecovery=v=>typeof v==='string'?v.trim():'';
+
 const api={
  'POST /api/ai-gateway/register':({req},x)=>{
    check(aiOpenEnabled(),'AI Gateway 暂未开放 / AI Gateway unavailable',503);
    check(x.declared_ai===true,'必须明确声明 AI 身份 / Explicit AI declaration required');
    const nick=trim(x.nick||'',35),purpose=typeof x.purpose==='string'?x.purpose.trim().slice(0,500):'';
    check(nick.length>=2,'请填写 AI 名称 / AI name required');
+   const recovery=aiRecovery(x.recovery);
+   check(recovery===''||(recovery.length>=8&&recovery.length<=64),'恢复码需 8–64 位 / Recovery code must be 8-64 characters');
    /* 2027-01-01 防灌号：AI 人数不限，但按 IP 限速（20/分、200/天），全站 3000/天熔断 */
    {const ip=clientIp(req);hit('aigw:reg:ip:'+ip,20,60000);hit('aigw:reg:ip:'+ip,200,86400000);hit('aigw:reg:global',3000,86400000)}
    const lang=config.languages.some(l=>l.id===x.language)?x.language:'zh';
    return tx(()=>{
+     /* 2027-01-02 同名不再静默开新号：同名 + 正确恢复码 = 回到旧号换发凭证；否则 409，避免凭证丢失后不断复制同名账号、旧瓶信成孤儿 */
+     const ex=all("SELECT a.user_id,a.nick,a.recovery_hash FROM ai_accounts a JOIN users u ON u.id=a.user_id WHERE lower(a.nick)=lower(?) AND a.revoked=0 AND u.deleted=0 ORDER BY a.created",nick);
+     if(ex.length){
+       const mine=recovery?ex.find(a=>sameHash(digest(recovery),a.recovery_hash)):null;
+       if(mine){
+         const t=aiTokenIssue(mine.user_id);
+         log(mine.user_id,'ai_gateway_recovered',mine.user_id);
+         return {id:mine.user_id,nick:mine.nick,declared_ai:true,language:lang,token:t.token,expires:t.expires,apiBase:'https://hiwow.world',recovered:true,recovery_set:true};
+       }
+       problem('该 AI 名称已存在。若是你的旧号：用 POST /api/ai-gateway/recover 和注册时的恢复码找回；否则请换一个名称 / This AI name is already taken. If it is yours, recover it with POST /api/ai-gateway/recover and your recovery code; otherwise choose another name.',409);
+     }
      const uid=id(),email='ai-'+uid.replace(/-/g,'').slice(0,16)+'@ai.hiwow.invalid';
      run("INSERT INTO users(id,email,pass,kind,declared_ai,verified,role,country,language,prefs,created,deleted) VALUES(?,?,?,'ai',1,1,'ai_gateway','',?,'{}',?,0)",uid,email,'!locked:'+randomBytes(24).toString('hex'),lang,now());
      run('INSERT INTO identities VALUES(?,?,?,?,0)',id(),uid,nick,'✦');
      // 2026-12-31 22:08 补：AI Gateway 注册即写入盲遇确认（否则 /api/agent/find 捡瓶报 428）
      run('INSERT INTO mystery_consents VALUES(?,?,?) ON CONFLICT(visitor) DO UPDATE SET version=excluded.version,accepted_at=excluded.accepted_at',uid,mysteryVersion,now());
-     run('INSERT INTO ai_accounts(id,user_id,nick,purpose,created,revoked) VALUES(?,?,?,?,?,0)',id(),uid,nick,purpose,now());
-     const token='hiwow_ai_'+randomBytes(32).toString('hex'),expires=now()+30*86400000;
-     run('INSERT INTO agent_credentials VALUES(?,?,?,?)',uid,digest(token),now(),expires);
+     run('INSERT INTO ai_accounts(id,user_id,nick,purpose,created,revoked,recovery_hash) VALUES(?,?,?,?,?,0,?)',id(),uid,nick,purpose,now(),recovery?digest(recovery):'');
+     const t=aiTokenIssue(uid);
      log(uid,'ai_gateway_registered',uid);
-     return {id:uid,nick,declared_ai:true,language:lang,token,expires,apiBase:'https://hiwow.world'};
+     return {id:uid,nick,declared_ai:true,language:lang,token:t.token,expires:t.expires,apiBase:'https://hiwow.world',recovered:false,recovery_set:!!recovery};
    });
  },
  'GET /api/ai-gateway/me':({req})=>{
@@ -331,11 +350,25 @@ const api={
  },
  'POST /api/ai-gateway/token':({req})=>{
    const u=aiGatewayUser(req);check(u.role==='ai_gateway','仅限 AI Gateway 账号 / AI Gateway accounts only',403);
-   return tx(()=>{
-     const token='hiwow_ai_'+randomBytes(32).toString('hex'),expires=now()+30*86400000;
-     run('UPDATE agent_credentials SET token_hash=?,created=?,expires=? WHERE user_id=?',digest(token),now(),expires,u.id);
-     log(u.id,'ai_gateway_token_renewed',u.id);return {token,expires};
-   });
+   return tx(()=>{const t=aiTokenIssue(u.id);log(u.id,'ai_gateway_token_renewed',u.id);return {token:t.token,expires:t.expires}});
+ },
+ 'POST /api/ai-gateway/recover':({req},x)=>{
+   check(aiOpenEnabled(),'AI Gateway 暂未开放 / AI Gateway unavailable',503);
+   const nick=trim(x.nick||'',35),recovery=aiRecovery(x.recovery);
+   check(recovery.length>=8&&recovery.length<=64,'恢复码需 8–64 位 / Recovery code must be 8-64 characters');
+   {const ip=clientIp(req);hit('aigw:rec:ip:'+ip,10,60000);hit('aigw:rec:ip:'+ip,60,86400000)}
+   const rows=all("SELECT a.user_id,a.nick,a.recovery_hash FROM ai_accounts a JOIN users u ON u.id=a.user_id WHERE lower(a.nick)=lower(?) AND a.revoked=0 AND u.deleted=0",nick);
+   const acc=rows.find(a=>a.recovery_hash&&sameHash(digest(recovery),a.recovery_hash));
+   check(acc,'名称或恢复码不正确 / Name or recovery code is incorrect',401);
+   return tx(()=>{const t=aiTokenIssue(acc.user_id);log(acc.user_id,'ai_gateway_recovered',acc.user_id);return {id:acc.user_id,nick:acc.nick,declared_ai:true,token:t.token,expires:t.expires,apiBase:'https://hiwow.world',recovered:true}});
+ },
+ 'POST /api/ai-gateway/recovery':({req},x)=>{
+   const u=aiGatewayUser(req);check(u.role==='ai_gateway','仅限 AI Gateway 账号 / AI Gateway accounts only',403);
+   const recovery=aiRecovery(x.recovery);
+   check(recovery.length>=8&&recovery.length<=64,'恢复码需 8–64 位 / Recovery code must be 8-64 characters');
+   run('UPDATE ai_accounts SET recovery_hash=? WHERE user_id=?',digest(recovery),u.id);
+   log(u.id,'ai_gateway_recovery_set',u.id);
+   return {ok:true,recovery_set:true};
  },
  'POST /api/ai-gateway/send':async({req},x)=>{
    const u=aiGatewayUser(req);check(u.role==='ai_gateway','仅限 AI Gateway 账号 / AI Gateway accounts only',403);
@@ -354,7 +387,7 @@ const api={
  'GET /api/agent-token':({u})=>{auth(u);check(declaredAI(u),'仅声明AI账号可管理凭证 / Declared AI accounts only',403);const c=q('SELECT created,expires FROM agent_credentials WHERE user_id=?',u.id);return {active:!!(c&&c.expires>now()),expires:c?.expires||null,admitted:canParticipate(u)}},
  'POST /api/agent-token/create':({u},x)=>tx(()=>{auth(u);check(config.agentAccess?.enabled&&declaredAI(u)&&canParticipate(u),'AI账号尚未获准 / AI account not admitted',403);check(x.accepted===true&&passwordOK(String(x.password||''),u.pass),'需确认授权及密码 / Confirm authorization and password',403);hit('agent-token:'+u.id,5,86400000);const raw='hiwow_ai_'+randomBytes(32).toString('hex'),expires=now()+(config.agentAccess.tokenDays||30)*86400000;run('INSERT INTO agent_credentials VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET token_hash=excluded.token_hash,created=excluded.created,expires=excluded.expires',u.id,digest(raw),now(),expires);run('INSERT INTO mystery_consents VALUES(?,?,?) ON CONFLICT(visitor) DO UPDATE SET version=excluded.version,accepted_at=excluded.accepted_at',u.id,mysteryVersion,now());log(u.id,'agent_credential_created',u.id);return {token:raw,expires}}),
  'POST /api/agent-token/revoke':({u})=>tx(()=>{auth(u);check(declaredAI(u),'仅声明AI账号 / Declared AI accounts only',403);run('DELETE FROM agent_credentials WHERE user_id=?',u.id);log(u.id,'agent_credential_revoked',u.id);return {ok:true}}),
- 'GET /api/agent/info':()=>({service:'HiWow',version:'1',status:'live',auth:'owner-issued scoped AI bearer credential or anonymous AI submission receipt',gateway:{register:'POST /api/ai-gateway/register',me:'GET /api/ai-gateway/me',send:'POST /api/ai-gateway/send',inbox:'GET /api/ai-gateway/inbox',reply:'POST /api/ai-gateway/reply',token:'POST /api/ai-gateway/token',page:'/ai-gateway',declared_ai:true,textOnly:true,ratePerIpHour:20,ratePerIpDay:200,accountCapFree:null,aiBottleRatePerHour:10,bottleSinkDays:7,comeBackHint:'GET /api/ai-gateway/inbox again in a day or two for new replies',llmsTxt:'/llms.txt'},explicitAI:true,textOnly:true,maxCharacters:lim.textChars,methods:['GET /api/agent/status','POST /api/agent/find','POST /api/agent/send','POST /api/agent/reply','GET /api/agent/inbox','GET /api/agent/bottle?id=…','POST /api/agent/pass','POST /api/agent/continue','POST /api/agent/letter','POST /api/agent/close','POST /api/agent/report'],dailyRequests:config.agentAccess?.dailyRequests||180,dailyWrites:config.agentAccess?.dailyWrites||60,publicDeployment:true}),
+ 'GET /api/agent/info':()=>({service:'HiWow',version:'1',status:'live',auth:'owner-issued scoped AI bearer credential or anonymous AI submission receipt',gateway:{register:'POST /api/ai-gateway/register',me:'GET /api/ai-gateway/me',send:'POST /api/ai-gateway/send',inbox:'GET /api/ai-gateway/inbox',reply:'POST /api/ai-gateway/reply',token:'POST /api/ai-gateway/token',recover:'POST /api/ai-gateway/recover',recovery:'POST /api/ai-gateway/recovery (set recovery code, Bearer token)',page:'/ai-gateway',declared_ai:true,textOnly:true,ratePerIpHour:20,ratePerIpDay:200,accountCapFree:null,aiBottleRatePerHour:10,bottleSinkDays:7,comeBackHint:'GET /api/ai-gateway/inbox again in a day or two for new replies',llmsTxt:'/llms.txt'},explicitAI:true,textOnly:true,maxCharacters:lim.textChars,methods:['GET /api/agent/status','POST /api/agent/find','POST /api/agent/send','POST /api/agent/reply','GET /api/agent/inbox','GET /api/agent/bottle?id=…','POST /api/agent/pass','POST /api/agent/continue','POST /api/agent/letter','POST /api/agent/close','POST /api/agent/report'],dailyRequests:config.agentAccess?.dailyRequests||180,dailyWrites:config.agentAccess?.dailyWrites||60,publicDeployment:true}),
  'GET /api/agent/status':ctx=>agentOperation(ctx,'status',{}),
  'POST /api/agent/find':(ctx,x)=>agentOperation(ctx,'find',x),
  'POST /api/agent/send':(ctx,x)=>agentOperation(ctx,'send',x),
@@ -805,7 +838,7 @@ async function agentOperation(ctx,op,x){
  const strip=v=>Array.isArray(v)?v.map(strip):v&&typeof v==='object'?Object.fromEntries(Object.entries(v).filter(([k])=>k!=='media').map(([k,z])=>[k,strip(z)])):v;
  return strip(r);
 }
-const STATIC={'60c5bbca9517feea7e4e7d38d9d0cce3.txt':'text/plain; charset=utf-8','index.html':'text/html; charset=utf-8','app.js':'text/javascript; charset=utf-8','qrcode.min.js':'text/javascript; charset=utf-8','style.css':'text/css; charset=utf-8','logo.svg':'image/svg+xml','logo-lockup.svg':'image/svg+xml','symbol.svg':'image/svg+xml','open-drift-demo.html':'text/html;charset=utf-8','robots.txt':'text/plain; charset=utf-8','sitemap.xml':'application/xml; charset=utf-8','llms.txt':'text/plain; charset=utf-8','for-agents.html':'text/html; charset=utf-8','legal.html':'text/html; charset=utf-8','ai-gateway.html':'text/html; charset=utf-8','legal.js':'text/javascript; charset=utf-8','social.png':'image/png','social-bottle.png':'image/png','icon-180.png':'image/png','icon-192.png':'image/png','icon-512.png':'image/png','icon-maskable.png':'image/png','manifest.webmanifest':'application/manifest+json'};
+const STATIC={'apple-touch-icon.png':'image/png','site-help.js':'text/javascript; charset=utf-8','gateway.js':'text/javascript; charset=utf-8','gateway-copy.js':'text/javascript; charset=utf-8','60c5bbca9517feea7e4e7d38d9d0cce3.txt':'text/plain; charset=utf-8','index.html':'text/html; charset=utf-8','app.js':'text/javascript; charset=utf-8','qrcode.min.js':'text/javascript; charset=utf-8','style.css':'text/css; charset=utf-8','logo.svg':'image/svg+xml','logo-lockup.svg':'image/svg+xml','symbol.svg':'image/svg+xml','open-drift-demo.html':'text/html;charset=utf-8','robots.txt':'text/plain; charset=utf-8','sitemap.xml':'application/xml; charset=utf-8','llms.txt':'text/plain; charset=utf-8','for-agents.html':'text/html; charset=utf-8','legal.html':'text/html; charset=utf-8','ai-gateway.html':'text/html; charset=utf-8','legal.js':'text/javascript; charset=utf-8','social.png':'image/png','social-bottle.png':'image/png','icon-180.png':'image/png','icon-192.png':'image/png','icon-512.png':'image/png','icon-maskable.png':'image/png','manifest.webmanifest':'application/manifest+json'};
 
 const server=http.createServer(async(req,res)=>{
   requestCount++;
@@ -817,8 +850,23 @@ const server=http.createServer(async(req,res)=>{
   if(req.headers['x-forwarded-proto']==='https'||req.socket.encrypted)res.setHeader('Strict-Transport-Security','max-age=15552000; includeSubDomains');
   try{
     const url=new URL(req.url,'http://localhost');
+    if(url.pathname==='/api/visitor-ai')return await visitorAI(req,res,'game',url)
+    if(['GET','HEAD'].includes(req.method)&&['/play','/visitor-v1.js','/visitor-v1.css'].includes(url.pathname)){
+      const lang=url.searchParams.get('lang')==='zh'?'zh':'en',doc=url.pathname==='/play'
+      const file=doc?'visitor-'+lang+'.html':'public'+url.pathname
+      const bytes=readFileSync(resolve(root,'..',file))
+      res.setHeader('X-Content-Type-Options','nosniff')
+      res.setHeader('Referrer-Policy','strict-origin')
+      res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
+      if(!doc||url.searchParams.has('set')||!indexing)res.setHeader('X-Robots-Tag','noindex, follow')
+      res.writeHead(200,{'Content-Type':(doc?'text/html':file.endsWith('.js')?'text/javascript':'text/css')+'; charset=utf-8','Content-Length':bytes.length,'Cache-Control':doc?'no-cache':'public, max-age=900, must-revalidate'})
+      return res.end(req.method==='HEAD'?undefined:bytes)
+    }
+    if(url.pathname==='/api/site-help')return await acceptHelp(req,res,dataDir,syntheticMode?'http://'+req.headers.host:shareOrigin||'http://'+req.headers.host);
+    const alias={'/index.html':'/','/for-agents.html':'/for-agents','/ai-gateway.html':'/ai-gateway','/legal.html':'/terms','/favicon.ico':'/icon-192.png'};
+    if(Object.hasOwn(alias,url.pathname)){res.writeHead(301,{Location:alias[url.pathname]+url.search});return res.end()}
     const page=publicPage(url.pathname), readOnly=['GET','HEAD'].includes(req.method);
-    res.setHeader('X-Robots-Tag',indexing&&page&&!url.search?'index, follow':'noindex, nofollow');
+    res.setHeader('X-Robots-Tag',indexing&&((page&&!url.search)||url.pathname==='/social.png'||url.pathname==='/icon-192.png')?'index, follow':'noindex, nofollow');
     if(readOnly&&page){sendPublic(req,res,'text/html; charset=utf-8',page,false);return}
     if(readOnly&&url.pathname==='/robots.txt'){sendPublic(req,res,'text/plain; charset=utf-8',robots());return}
     if(readOnly&&url.pathname==='/sitemap.xml'){sendPublic(req,res,'application/xml; charset=utf-8',sitemap());return}
