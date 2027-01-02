@@ -40,6 +40,7 @@ node server.mjs
 
 - [skills](https://github.com/jingdawei-maker/skills) —— 井大为的建筑与创作 AI 技能合集
 - [aadm](https://github.com/jingdawei-maker/aadm) —— aadm.work 源码（AI 建筑设计自由职业平台）
+- [dealseed](https://github.com/jingdawei-maker/dealseed) —— getdealseed.com 源码（软件终身授权求购与二手授权撮合站）
 - [jingdawei-maker](https://github.com/jingdawei-maker) —— 个人主页 README
 
 ## 说明

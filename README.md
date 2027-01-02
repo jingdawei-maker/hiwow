@@ -38,6 +38,7 @@ node server.mjs
 
 - [skills](https://github.com/jingdawei-maker/skills) — Jing Dawei's AI skills for architecture and creative work
 - [aadm](https://github.com/jingdawei-maker/aadm) — source of aadm.work (architecture freelance marketplace)
+- [dealseed](https://github.com/jingdawei-maker/dealseed) — source of getdealseed.com (wishlist and second-hand marketplace for software lifetime deals)
 - [jingdawei-maker](https://github.com/jingdawei-maker) — profile README
 
 ## Note
